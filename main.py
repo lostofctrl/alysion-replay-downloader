@@ -1,0 +1,27 @@
+"""Android entry point.
+
+python-for-android's webview bootstrap runs this file and points a WebView at
+127.0.0.1:<port>. Everything else lives in replay_downloader.py.
+
+The schema is loaded on the page rather than from a flag: an installed app has no shell
+argument, and the schema is derived from the game client, so it is not redistributed here.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import replay_downloader as rd  # noqa: E402
+
+
+def main():
+    rd.ensure_ca_bundle()
+    port = int(os.environ.get("ALYSION_PORT", "8765"))
+    # ANDROID_PRIVATE is the app's own writable directory; expanduser("~") is a fallback.
+    base = os.environ.get("ANDROID_PRIVATE") or os.path.expanduser("~")
+    rd.serve(None, os.path.join(base, "alysion-replays"), port)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

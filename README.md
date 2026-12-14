@@ -2,7 +2,7 @@
 
 Save the match replays from **your own** Digimon Alysion account, without opening each one
 in the game client. Pick them in a small browser page, get one `.zip` you can keep or import
-into [digimon-alysion](https://github.com/lostofctrl/digimon-alysion).
+into a companion collection tracker that reads the same archive.
 
 Runs locally. Nothing is uploaded anywhere except the sign-in you already do against the
 game.
@@ -29,9 +29,30 @@ your own role id, and any other id is refused with error `1003`. So:
 It also only sees what the server returns for your history. If the game hides or trims old
 matches, they will not appear here.
 
+## Binaries
+
+Download the build for your platform from
+[Releases](https://github.com/lostofctrl/alysion-replay-downloader/releases). They are
+self-contained: no Python to install.
+
+| platform | file | first run |
+| --- | --- | --- |
+| Windows x64 | `…-windows-x64.zip` | unzip anywhere, run `alysion-replay-downloader.exe` |
+| macOS Apple silicon | `…-macos-arm64.zip` | unzip, right-click the binary → **Open** (it is ad-hoc signed, not notarised) |
+| macOS Intel | `…-macos-x64.zip` | same; if macOS still refuses: `xattr -dr com.apple.quarantine alysion-replay-downloader` |
+| Android | `…-android.apk` | sideload the debug APK, allow installs from your file manager |
+
+The binaries are unsigned apart from the ad-hoc macOS signature, so Windows SmartScreen may
+ask you to confirm the first launch. Verify any download against the `SHA256SUMS.txt`
+attached to the release.
+
+Every binary still needs your `alysion.proto`: the schema is derived from the game client and
+is not redistributed here. The binaries ask for it on the page at first run instead of taking
+a flag.
+
 ## Requirements
 
-* Python 3.9 or newer.
+* Python 3.9 or newer (only for running from source).
 * `protobuf` (`python3 -m pip install -r requirements.txt`).
 * **A `alysion.proto` schema from your own game client.** The schema is derived from the
   game and is deliberately not shipped in this repository. Point `--proto` at your copy or
@@ -46,6 +67,9 @@ python3 replay_downloader.py --proto /path/to/alysion.proto
 
 Open <http://127.0.0.1:8765/>, sign in, tick the matches you want, press **Download**.
 
+Start it without `--proto` and the page asks you to load the schema file once instead; that
+is how the packaged binaries work.
+
 Options:
 
 | flag | meaning |
@@ -54,6 +78,7 @@ Options:
 | `--out DIR` | where archives are written (default `replays/`) |
 | `--port N` | loopback port (default `8765`) |
 | `--check-archive ZIP` | validate an archive and exit; add `--proto` to check payloads too |
+| `--selftest` | check the build's protobuf, TLS trust store and zip support, then exit |
 
 The sign-in page asks for the account name and password. The password is used once, in
 memory, to obtain a session token and is then dropped: it is never written to disk, never

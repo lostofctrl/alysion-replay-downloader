@@ -84,6 +84,7 @@ MAX_ENTRY_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_REQUEST_BYTES = 64 * 1024
+MAX_SCHEMA_BYTES = 2 * 1024 * 1024
 
 MODES = {0: "Game", 1: "Match", 2: "Friend", 3: "Ranked", 4: "PvP", 5: "PvP", 6: "PvP event"}
 FIGHT_RESULTS = {1: "win", 2: "loss", 3: "draw"}
@@ -103,16 +104,27 @@ class ArchiveError(ValueError):
 
 # ---------------------------------------------------------------- protobuf schema (yours)
 def load_types(proto_path):
-    """Compile .proto text into a descriptor pool, without protoc.
-
-    The schema is not shipped here because it is derived from the game client.
-    """
-    from google.protobuf import descriptor_pb2, descriptor_pool
-
+    """Compile the .proto file at `proto_path`."""
     path = Path(proto_path)
     if not path.is_file():
         raise SystemExit("proto file not found: %s (pass --proto or set ALYSION_PROTO)" % path)
-    text = path.read_text(encoding="utf8")
+    return load_types_text(path.read_text(encoding="utf8"))
+
+
+def load_types_text(text):
+    """Compile .proto source into a descriptor pool, without protoc.
+
+    The schema is derived from the game client and is not shipped here, so a binary asks
+    for it once: --proto, ALYSION_PROTO, or the page's schema upload. A descriptor is inert
+    data; nothing in the text is executed. The size is capped and a bad schema is an error,
+    not a traceback.
+    """
+    from google.protobuf import descriptor_pb2, descriptor_pool
+
+    if not isinstance(text, str) or not text.strip():
+        raise ArchiveError("schema is empty")
+    if len(text) > MAX_SCHEMA_BYTES:
+        raise ArchiveError("schema is larger than %d bytes" % MAX_SCHEMA_BYTES)
     fdp = descriptor_pb2.FileDescriptorProto()
     fdp.name = "alysion.proto"
     fdp.package = "DcgProto"
@@ -147,7 +159,10 @@ def load_types(proto_path):
                 f.type_name = ".DcgProto." + ftype
 
     pool = descriptor_pool.DescriptorPool()
-    pool.Add(fdp)
+    try:
+        pool.Add(fdp)
+    except Exception as e:  # noqa: BLE001 - any descriptor problem is a bad schema
+        raise ArchiveError("schema does not compile: %s" % e) from e
     return pool
 
 
@@ -162,19 +177,24 @@ class Proto:
     def cls(self, name):
         return self._factory.GetMessageClass(self.pool.FindMessageTypeByName("DcgProto." + name))
 
-    def encode(self, name, obj):
-        msg = self.cls(name)()
+    def _fill(self, msg, obj):
+        """Fill one message from a plain dict, recursing into sub-messages.
+
+        Repeated fields are extended, never assigned: assigning to one raises.
+        """
         for k, v in obj.items():
             if v is None:
                 continue
-            if isinstance(v, (int, float, str, bool, bytes)):
-                setattr(msg, k, v)
-            elif isinstance(v, list):
+            if isinstance(v, dict):
+                self._fill(getattr(msg, k), v)
+            elif isinstance(v, (list, tuple)):
                 getattr(msg, k).extend(v)
-            elif isinstance(v, dict):
-                sub = getattr(msg, k)
-                for kk, vv in v.items():
-                    setattr(sub, kk, vv)
+            else:
+                setattr(msg, k, v)
+
+    def encode(self, name, obj):
+        msg = self.cls(name)()
+        self._fill(msg, obj)
         return msg.SerializeToString()
 
     def decode(self, name, raw):
@@ -219,6 +239,103 @@ class Proto:
             }
         except AttributeError as e:
             raise ArchiveError("payload is not a replay: %s" % e) from e
+
+
+REQUIRED_MESSAGES = ("S_FightReplay", "Req_AccountLogin", "Req_GameAccountLogin",
+                     "Req_GatewayEntry", "Req_ConnectorEntry", "Req_RoleLogin",
+                     "Req_RoomRecordList", "Req_GetBattleReport")
+
+
+def missing_messages(proto):
+    """Message names this tool needs, that the loaded schema does not define."""
+    missing = []
+    for name in REQUIRED_MESSAGES:
+        try:
+            proto.pool.FindMessageTypeByName("DcgProto." + name)
+        except Exception:  # noqa: BLE001 - absent message, whatever protobuf calls it
+            missing.append(name)
+    return missing
+
+
+def ensure_ca_bundle():
+    """Frozen builds (macOS, Windows) can start with no usable trust store.
+
+    certifi ships one; point OpenSSL at it before any TLS context is created. This is what
+    keeps verified TLS working in a bundle, instead of failing every connection.
+    """
+    try:
+        import certifi
+    except ImportError:
+        return False
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile and os.path.exists(paths.cafile):
+        return True
+    if not os.environ.get("SSL_CERT_FILE"):
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+    return True
+
+
+def default_out_dir():
+    """Next to the executable when frozen: a double-clicked app has no sensible cwd."""
+    if getattr(sys, "frozen", False):
+        return str(Path(sys.executable).resolve().parent / "replays")
+    return "replays"
+
+
+SELFTEST_SCHEMA = """
+message T_Player {
+  int64 PlayerId = 1;
+  string NickName = 2;
+  repeated int32 Deck = 3;
+}
+message T_Replay {
+  int64 RoomIID = 1;
+  int32 RoomMode = 2;
+  T_Player PlayerA = 4;
+}
+"""
+
+
+def selftest():
+    """Prove a frozen bundle can do what the tool needs: protobuf, TLS, zip, JSON.
+
+    Run with --selftest by the release job on every platform, so a build that silently
+    lost a hidden import or a CA bundle fails there instead of on a player's machine.
+    """
+    import google.protobuf
+    ok = True
+    proto = Proto(load_types_text(SELFTEST_SCHEMA))
+    raw = proto.encode("T_Replay", {"RoomIID": 123456789012345678, "RoomMode": 3,
+                                    "PlayerA": {"PlayerId": 7, "NickName": "ok",
+                                                "Deck": [1, 2]}})
+    back = proto.decode("T_Replay", raw)
+    if not (int(back["RoomIID"]) == 123456789012345678
+            and back["PlayerA"]["NickName"] == "ok"
+            and back["PlayerA"]["Deck"] == [1, 2]):
+        ok = False
+    print("protobuf round trip:", "ok" if ok else "FAILED")
+
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(MANIFEST_NAME, "{}")
+    zipped = zipfile.ZipFile(io.BytesIO(buf.getvalue())).read(MANIFEST_NAME) == b"{}"
+    ok = ok and zipped
+    print("zip round trip:", "ok" if zipped else "FAILED")
+
+    certs = 0
+    try:
+        ensure_ca_bundle()
+        certs = len(ssl.create_default_context().get_ca_certs())
+    except Exception as e:  # noqa: BLE001
+        print("tls trust store: FAILED (%s)" % e)
+        ok = False
+    print("tls trust store: %d certificates" % certs)
+
+    print("python %s, protobuf %s, openssl %s" % (
+        sys.version.split()[0], google.protobuf.__version__, ssl.OPENSSL_VERSION))
+    print("selftest:", "ok" if ok else "FAILED")
+    return 0 if ok else 1
 
 
 # ---------------------------------------------------------------- websocket + framing
@@ -862,8 +979,9 @@ def origin_ok(origin, port):
 class State:
     """Everything the UI can see. No password and no token is ever stored here."""
 
-    def __init__(self, out_dir):
+    def __init__(self, out_dir, proto=None):
         self.lock = threading.RLock()
+        self.proto = proto
         self.busy = threading.Lock()           # one sign-in / download at a time
         self.csrf = secrets.token_urlsafe(32)
         self.out_dir = Path(out_dir)
@@ -915,7 +1033,6 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     protocol_version = "HTTP/1.1"
     state: "State" = None
-    proto: "Proto | None" = None
     port = 0
 
     def log_message(self, fmt, *args):
@@ -994,6 +1111,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._signin(body)
         if self.path == "/api/download":
             return self._download(body)
+        if self.path == "/api/schema":
+            return self._schema(body)
         if self.path == "/api/signout":
             return self._signout()
         return self._deny(404, "not found")
@@ -1027,6 +1146,7 @@ class Handler(BaseHTTPRequestHandler):
                     "have": room in have,
                 })
             return {"csrf": st.csrf, "status": st.status,
+                    "has_schema": st.proto is not None,
                     "account": (st.role or {}).get("NickName") or "",
                     "role_id": st.role_id(), "replays": replays,
                     "archives": st.archives}
@@ -1038,12 +1158,14 @@ class Handler(BaseHTTPRequestHandler):
             if not user or not isinstance(password, str) or not password:
                 return self._deny(400, "account name and password are required")
             st = self.state
+            if st.proto is None:
+                return self._deny(409, "load the game schema first")
             if not st.busy.acquire(blocking=False):
                 return self._deny(409, "another request is in progress")
             try:
                 st.status = "signing in"
                 try:
-                    session, role = sign_in(self.proto, user, password)
+                    session, role = sign_in(self.state.proto, user, password)
                 except AuthError as e:
                     st.status = "signed out"
                     return self._deny(401, str(e))
@@ -1109,7 +1231,7 @@ class Handler(BaseHTTPRequestHandler):
             for room in rooms:
                 try:
                     payload = fetch_replay(session, room, role_id)
-                    found, info = self.proto.check_replay(payload)
+                    found, info = self.state.proto.check_replay(payload)
                     if str(found) != room:
                         raise ProtocolError("the server returned room %s for %s"
                                             % (found, room))
@@ -1135,6 +1257,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, result)
         finally:
             st.busy.release()
+
+    def _schema(self, body):
+        """Load the game schema the binary needs, from the page's file picker."""
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return self._deny(400, "schema text is required")
+        if len(text) > MAX_SCHEMA_BYTES:
+            return self._deny(413, "schema is larger than %d bytes" % MAX_SCHEMA_BYTES)
+        try:
+            proto = Proto(load_types_text(text))
+        except ArchiveError as e:
+            return self._deny(400, str(e))
+        missing = missing_messages(proto)
+        if missing:
+            return self._deny(400, "that schema is missing %s: is it the game's alysion.proto?"
+                              % ", ".join(missing[:4]))
+        with self.state.lock:
+            self.state.proto = proto
+        return self._send(200, self._state())
 
     def _page(self):
         return PAGE.replace("__CSRF__", self.state.csrf).encode("utf8")
@@ -1166,6 +1307,15 @@ th{font-weight:600;font-size:13px;color:#999}
 <h1>Alysion replay downloader</h1>
 <p class="hint">Signs in with your own game account, lists the matches the server returns,
 and saves the replays you pick into one .zip. Runs on 127.0.0.1 only.</p>
+
+<section id="schema" hidden>
+  <h3>Load the game schema</h3>
+  <p class="hint">This build has no <code>alysion.proto</code> yet. Pick your copy of the
+  schema once per session; it is only read to decode messages.</p>
+  <p><input id="schema-file" type="file" accept=".proto,text/plain"></p>
+  <p><button class="primary" id="schema-go">Load schema</button></p>
+  <div id="schema-msg"></div>
+</section>
 
 <section id="signin">
   <label for="user">Game account name</label>
@@ -1243,7 +1393,9 @@ function row(r) {
 
 function render() {
   const signedIn = state && state.account;
-  $("signin").hidden = Boolean(signedIn);
+  const hasSchema = Boolean(state && state.has_schema);
+  $("schema").hidden = hasSchema;
+  $("signin").hidden = Boolean(signedIn) || !hasSchema;
   $("list").hidden = !signedIn;
   if (!signedIn) return;
   $("who").textContent = state.account + " (" + state.role_id + ")";
@@ -1262,6 +1414,17 @@ function render() {
 }
 
 async function refresh() { state = await api("/api/state"); render(); }
+
+$("schema-go").onclick = async () => {
+  const f = $("schema-file").files && $("schema-file").files[0];
+  if (!f) return say("schema-msg", "Choose alysion.proto first.", "err");
+  $("schema-go").disabled = true; say("schema-msg", "Reading " + f.name + "\u2026");
+  try {
+    state = await api("/api/schema", { text: await f.text() });
+    say("schema-msg", ""); render();
+  } catch (e) { say("schema-msg", e.message, "err"); }
+  finally { $("schema-go").disabled = false; }
+};
 
 $("go").onclick = async () => {
   $("go").disabled = true; say("msg", "Signing in\\u2026");
@@ -1321,9 +1484,8 @@ refresh().catch(() => {});
 
 
 def serve(proto, out_dir, port):
-    state = State(out_dir)
-    handler = type("BoundHandler", (Handler,),
-                   {"state": state, "proto": proto, "port": port})
+    state = State(out_dir, proto)
+    handler = type("BoundHandler", (Handler,), {"state": state, "port": port})
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     print("listening on http://127.0.0.1:%d/ (loopback only) \u2014 press Ctrl+C to stop"
@@ -1348,12 +1510,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Download your own Alysion match replays as a .zip, from a local web UI.")
     ap.add_argument("--proto", help="path to alysion.proto (or set ALYSION_PROTO)")
-    ap.add_argument("--out", default="replays",
-                    help="where archives are written (default: replays/)")
+    ap.add_argument("--out", default=None,
+                    help="where archives are written (default: replays/ beside the app)")
     ap.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
     ap.add_argument("--check-archive", metavar="ZIP",
                     help="validate an archive and exit (no server)")
+    ap.add_argument("--selftest", action="store_true",
+                    help="check protobuf/TLS/zip in this build and exit (used by the release job)")
     args = ap.parse_args(argv)
+
+    ensure_ca_bundle()
+    if args.selftest:
+        return selftest()
 
     if args.check_archive:
         proto = None
@@ -1372,15 +1540,18 @@ def main(argv=None):
                                                   e.get("rounds") or 0))
         return 0
 
+    proto = None
     proto_path = find_proto(args.proto)
-    if not proto_path:
-        print("no alysion.proto found. Pass --proto /path/to/alysion.proto or set "
-              "ALYSION_PROTO.\nThe schema is derived from the game client and is not "
-              "shipped with this tool.", file=sys.stderr)
-        return 2
-    out = Path(args.out)
+    if proto_path:
+        proto = Proto(load_types(proto_path))
+    else:
+        print("No schema loaded yet. Pass --proto /path/to/alysion.proto (or set "
+              "ALYSION_PROTO),\nor load it on the page when it opens. The schema is "
+              "derived from the game client and is not shipped with this tool.",
+              file=sys.stderr)
+    out = Path(args.out or default_out_dir())
     out.mkdir(parents=True, exist_ok=True)
-    serve(Proto(load_types(proto_path)), out, args.port)
+    serve(proto, out, args.port)
     return 0
 
 

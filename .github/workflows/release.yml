@@ -1,0 +1,157 @@
+name: release
+
+# Tag v0.1.0 (or run this by hand) to build the desktop and Android binaries.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"          # PyInstaller lags newer interpreters
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - name: build
+        run: >
+          pyinstaller --noconfirm --clean --onedir
+          --name alysion-replay-downloader
+          --collect-submodules google.protobuf
+          --hidden-import google.protobuf.internal.api_implementation
+          --hidden-import certifi --collect-data certifi
+          replay_downloader.py
+      - name: selftest the built exe
+        run: .\dist\alysion-replay-downloader\alysion-replay-downloader.exe --selftest
+      - name: package
+        run: |
+          Copy-Item README.md, LICENSE -Destination dist\alysion-replay-downloader\
+          Compress-Archive -Path dist\alysion-replay-downloader -DestinationPath alysion-replay-downloader-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: alysion-replay-downloader-windows-x64.zip
+          if-no-files-found: error
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel   # the last x86_64 image
+            arch: x64
+          - runner: macos-15         # arm64
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - name: build
+        run: >
+          pyinstaller --noconfirm --clean --onedir
+          --name alysion-replay-downloader
+          --collect-submodules google.protobuf
+          --hidden-import google.protobuf.internal.api_implementation
+          --hidden-import certifi --collect-data certifi
+          replay_downloader.py
+      - name: ad-hoc sign (arm64 refuses unsigned executables)
+        run: codesign --force --deep --sign - "dist/alysion-replay-downloader"
+      - name: selftest the built binary
+        run: ./dist/alysion-replay-downloader/alysion-replay-downloader --selftest
+      - name: package
+        run: |
+          cp README.md LICENSE dist/alysion-replay-downloader/
+          ditto -c -k --keepParent "dist/alysion-replay-downloader" "alysion-replay-downloader-macos-${{ matrix.arch }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: alysion-replay-downloader-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+
+  android:
+    # Webview bootstrap is the least-maintained part of python-for-android, and a cold
+    # build downloads the NDK. This job is best effort: it never fails the release.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git zip unzip autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
+      - run: python -m pip install --upgrade pip buildozer cython
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            ~/.gradle
+            ~/.cache/pip
+          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'requirements.txt') }}
+          restore-keys: buildozer-${{ runner.os }}-
+      - name: build debug apk
+        run: buildozer -v android debug
+      - name: collect
+        run: |
+          mkdir -p out
+          cp bin/*.apk "out/alysion-replay-downloader-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/alysion-replay-downloader-android.apk
+          if-no-files-found: error
+
+  release:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: every desktop artifact must be present
+        run: |
+          cd artifacts
+          for f in alysion-replay-downloader-windows-x64.zip \
+                   alysion-replay-downloader-macos-arm64.zip \
+                   alysion-replay-downloader-macos-x64.zip; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
+          ls -l
+      - name: checksums
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          fail_on_unmatched_files: false
+          body: |
+            Desktop builds are self-contained: no Python needed.
+            The game schema (`alysion.proto`) is not redistributed; load it once on the page.
+
+            | platform | file |
+            | --- | --- |
+            | Windows x64 | `alysion-replay-downloader-windows-x64.zip` |
+            | macOS Apple silicon | `alysion-replay-downloader-macos-arm64.zip` |
+            | macOS Intel | `alysion-replay-downloader-macos-x64.zip` |
+            | Android (debug, sideload) | `alysion-replay-downloader-android.apk` (when the best-effort job succeeds) |
+
+            Verify downloads against `SHA256SUMS.txt`.

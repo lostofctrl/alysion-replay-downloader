@@ -1,0 +1,26 @@
+[app]
+title = Alysion Replay Downloader
+package.name = alysionreplay
+package.domain = dev.alysion
+source.dir = .
+source.include_exts = py,txt,md
+source.exclude_dirs = tests,.git,.github,__pycache__,replays,.venv
+version = 0.1.0
+# protobuf and certifi are both needed at runtime: the schema decode and the CA bundle
+requirements = python3,protobuf,certifi
+orientation = portrait
+fullscreen = 0
+android.permissions = INTERNET
+android.api = 33
+android.minapi = 24
+android.ndk_api = 24
+android.archs = arm64-v8a, armeabi-v7a
+android.accept_sdk_license = True
+android.allow_backup = False
+# the app is already a local http.server page, so the webview bootstrap is the fit
+p4a.bootstrap = webview
+p4a.port = 8765
+
+[buildozer]
+log_level = 2
+warn_on_root = 1
