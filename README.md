@@ -40,7 +40,7 @@ self-contained: no Python to install.
 | Windows x64 | `…-windows-x64.zip` | unzip anywhere, run `alysion-replay-downloader.exe` |
 | macOS Apple silicon | `…-macos-arm64.zip` | unzip, right-click the binary → **Open** (it is ad-hoc signed, not notarised) |
 | macOS Intel | `…-macos-x64.zip` | same; if macOS still refuses: `xattr -dr com.apple.quarantine alysion-replay-downloader` |
-| Android | `…-android.apk` | sideload the debug APK, allow installs from your file manager |
+| Android | *not published yet* | the APK job is best effort and does not build reliably yet — see **Known gaps** |
 
 The binaries are unsigned apart from the ad-hoc macOS signature, so Windows SmartScreen may
 ask you to confirm the first launch. Verify any download against the `SHA256SUMS.txt`
@@ -130,6 +130,19 @@ Rules both implementations enforce when reading:
 * every member is declared by the manifest, appears once, and is neither encrypted nor a
   symlink; paths must be normalised, relative and inside the archive;
 * limits: 2 000 entries, 8 MiB per entry, 256 MiB expanded.
+
+## Known gaps
+
+* **Android does not build yet.** python-for-android ships recipes for neither `protobuf`
+  nor `certifi`, so `buildozer android debug` fails while resolving requirements. Making it
+  build means writing two local recipes (`p4a.local_recipes`) and iterating against a cold
+  NDK build; the `webview` bootstrap is also the least-maintained part of p4a. The job is
+  `continue-on-error` so it can never block a desktop release, but treat the APK as
+  unbuilt until it is green.
+* **macOS builds are ad-hoc signed, not notarised.** Gatekeeper still quarantines a
+  download; the README table says how to open it. Notarisation needs an Apple Developer
+  account and secrets, which is a decision for the repo owner, not a default.
+* **Windows builds are unsigned**, so SmartScreen may ask once.
 
 ## Security model
 
