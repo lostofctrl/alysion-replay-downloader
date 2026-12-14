@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# game data and outputs: never committed
+alysion.proto
+replays/
+downloaded.json
+*.zip

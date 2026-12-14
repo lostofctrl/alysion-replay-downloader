@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt
+      - name: byte-compile
+        run: python -m compileall -q replay_downloader.py tests
+      - name: unit tests
+        run: python -m unittest discover -s tests -v
+      - name: refuses to start without a schema
+        run: |
+          if python replay_downloader.py --port 0; then
+            echo "should have refused to start without --proto"; exit 1
+          fi
+          echo "refused as expected"

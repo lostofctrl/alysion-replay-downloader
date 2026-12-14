@@ -1,0 +1,138 @@
+# Alysion replay downloader
+
+Save the match replays from **your own** Digimon Alysion account, without opening each one
+in the game client. Pick them in a small browser page, get one `.zip` you can keep or import
+into [digimon-alysion](https://github.com/lostofctrl/digimon-alysion).
+
+Runs locally. Nothing is uploaded anywhere except the sign-in you already do against the
+game.
+
+## What it does
+
+* Signs in to your game account (once, in a page on `127.0.0.1`).
+* Lists the matches the server returns for your account, with the result, opponent, mode,
+  round count and date taken from the game's own match records.
+* Downloads the replays you select and writes one archive:
+  `alysion-replays-<name>-<date>-<random>.zip`.
+* Reads archives back (`--check-archive`), so you can tell a good file from a truncated one
+  before importing it.
+
+## What it can't do
+
+The server hands a replay only to the account that played the match. The request carries
+your own role id, and any other id is refused with error `1003`. So:
+
+* there is no "download anyone's replays" mode;
+* there is no way around signing in as the account that played them;
+* this tool never registers accounts, and never asks for anyone else's credentials.
+
+It also only sees what the server returns for your history. If the game hides or trims old
+matches, they will not appear here.
+
+## Requirements
+
+* Python 3.9 or newer.
+* `protobuf` (`python3 -m pip install -r requirements.txt`).
+* **A `alysion.proto` schema from your own game client.** The schema is derived from the
+  game and is deliberately not shipped in this repository. Point `--proto` at your copy or
+  set `ALYSION_PROTO`. Nothing works without it.
+
+## Run
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 replay_downloader.py --proto /path/to/alysion.proto
+```
+
+Open <http://127.0.0.1:8765/>, sign in, tick the matches you want, press **Download**.
+
+Options:
+
+| flag | meaning |
+| --- | --- |
+| `--proto PATH` | the game schema (or `ALYSION_PROTO`) |
+| `--out DIR` | where archives are written (default `replays/`) |
+| `--port N` | loopback port (default `8765`) |
+| `--check-archive ZIP` | validate an archive and exit; add `--proto` to check payloads too |
+
+The sign-in page asks for the account name and password. The password is used once, in
+memory, to obtain a session token and is then dropped: it is never written to disk, never
+logged and never accepted as a command-line flag.
+
+## The archive
+
+One versioned ZIP, read by both this tool and the companion app:
+
+```
+manifest.json            format, version, when it was made, which account it came from,
+                         and one entry per replay (room id, result, rounds, seats)
+replays/<room id>.dat    the replay payload, base64 text, exactly as the game returns it
+```
+
+`manifest.json` looks like this:
+
+```json
+{
+  "format": "alysion-replay-archive",
+  "version": 1,
+  "created": "2026-12-14T09:12:44Z",
+  "account": { "nickname": "you", "role_id": "000000000000000000" },
+  "count": 1,
+  "entries": [
+    {
+      "room": "000000000000000000",
+      "file": "replays/000000000000000000.dat",
+      "result": "win",
+      "fight": 1,
+      "rounds": 12,
+      "mode": 3,
+      "mode_name": "Ranked",
+      "ended": 1796654642,
+      "seats": {
+        "A": { "id": "111111111111111111", "name": "you" },
+        "B": { "id": "222222222222222222", "name": "them" }
+      }
+    }
+  ]
+}
+```
+
+Rules both implementations enforce when reading:
+
+* room ids are ASCII decimal, and the file name must be `replays/<that room>.dat`;
+* `result` is the exporting account's own result, from the game's record for that match;
+  seats are the replay's own seats, not account-relative;
+* every member is declared by the manifest, appears once, and is neither encrypted nor a
+  symlink; paths must be normalised, relative and inside the archive;
+* limits: 2 000 entries, 8 MiB per entry, 256 MiB expanded.
+
+## Security model
+
+The page is a local convenience, treated as hostile input:
+
+* binds to `127.0.0.1` only, and answers only an exact loopback `Host` header, so a
+  DNS-rebinding name cannot reach it;
+* state-changing requests need the exact `Origin` and a per-launch CSRF token; nothing
+  changes state over `GET`; the CSP forbids framing and third-party resources;
+* sign-in, sign-out and downloads are serialised, so two tabs cannot share a socket or
+  swap accounts mid-batch;
+* the game socket is **TLS-verified**: endpoints arrive as bare IPs, so the certificate is
+  checked against the officially signed game hostname instead of the IP, and any failure
+  stops the tool. There is no insecure fallback and no `CERT_NONE`;
+* archives are parsed in memory under the limits above, and a payload that is not a
+  replay is refused before anything is written; the archive file is replaced atomically.
+
+Found a hole? Open an issue with the details, or a PR with a failing test.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+They use synthetic payloads and a stub schema: no network, no game schema, no credentials.
+
+## Notes
+
+Unofficial, not affiliated with or endorsed by Bandai Namco. Use it with your own account
+and in line with the game's terms.
