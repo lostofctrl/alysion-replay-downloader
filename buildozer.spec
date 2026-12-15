@@ -18,7 +18,9 @@ android.permissions = INTERNET
 # publishes such a wheel, so the build dies with "No matching distribution found".
 # v2024.01.21 compiles both from source instead.
 android.api = 33
-android.minapi = 24
+# minapi must equal ndk_api or p4a aborts with "--minsdk argument does not match the
+# api that is compiled against"; 21 is the minimum this NDK supports.
+android.minapi = 21
 android.ndk = 25b
 android.ndk_api = 21
 # buildozer clones p4a itself; -b works for a tag as well as a branch
