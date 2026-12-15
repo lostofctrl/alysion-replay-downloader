@@ -20,6 +20,12 @@ def main():
     os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
     rd.ensure_ca_bundle()
     port = int(os.environ.get("ALYSION_PORT", "8765"))
+    # p4a's webview bootstrap may pass the port it will point the WebView at
+    if "--port" in sys.argv:
+        try:
+            port = int(sys.argv[sys.argv.index("--port") + 1])
+        except (IndexError, ValueError):
+            pass
     # ANDROID_PRIVATE is the app's own writable directory; expanduser("~") is a fallback.
     base = os.environ.get("ANDROID_PRIVATE") or os.path.expanduser("~")
     rd.serve(None, os.path.join(base, "alysion-replays"), port)

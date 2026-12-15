@@ -6,22 +6,23 @@ source.dir = .
 source.include_exts = py,txt,md
 source.exclude_dirs = tests,.git,.github,__pycache__,replays,.venv
 version = 0.1.0
-# protobuf and certifi are needed at runtime (schema decode, CA bundle). p4a installs
-# recipe-less pure-Python requirements with pip, so a missing recipe is not the cause
-# of the current build failure; the captured log decides that. See README > Known gaps.
+# protobuf and certifi are pure-python wheels, so p4a can install them into the
+# target interpreter as-is.
 requirements = python3,protobuf,certifi
 orientation = portrait
 fullscreen = 0
 android.permissions = INTERNET
-android.api = 35
+# Pin the whole toolchain to the p4a release these settings were written for.
+# On p4a master, pyjnius and android became PyProjectRecipes that pip-install a
+# prebuilt wheel with --only-binary=:all: --platform=android_...; neither package
+# publishes such a wheel, so the build dies with "No matching distribution found".
+# v2024.01.21 compiles both from source instead.
+android.api = 33
 android.minapi = 24
-android.ndk_api = 24
-# build-tools is NOT a buildozer key it reads: p4a computes the version from what is already
-# installed and otherwise asks sdkmanager for build-tools;38.0.0rc1, which does not exist.
-# CI pre-installs build-tools 35.0.1 into the SDK dir before building. See android.yml.
-android.archs = arm64-v8a, armeabi-v7a
-android.accept_sdk_license = True
-android.allow_backup = False
+android.ndk = 25b
+android.ndk_api = 21
+# buildozer clones p4a itself; -b works for a tag as well as a branch
+p4a.branch = v2024.01.21
 # the app is already a local http.server page, so the webview bootstrap is the fit
 p4a.bootstrap = webview
 p4a.port = 8765
