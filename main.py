@@ -15,6 +15,9 @@ import replay_downloader as rd  # noqa: E402
 
 
 def main():
+    # Android has no C++ protobuf extension; force the pure-Python implementation before
+    # protobuf is imported, or the import fails at startup.
+    os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
     rd.ensure_ca_bundle()
     port = int(os.environ.get("ALYSION_PORT", "8765"))
     # ANDROID_PRIVATE is the app's own writable directory; expanduser("~") is a fallback.

@@ -123,7 +123,7 @@ def load_types_text(text):
 
     if not isinstance(text, str) or not text.strip():
         raise ArchiveError("schema is empty")
-    if len(text) > MAX_SCHEMA_BYTES:
+    if len(text.encode("utf8")) > MAX_SCHEMA_BYTES:
         raise ArchiveError("schema is larger than %d bytes" % MAX_SCHEMA_BYTES)
     fdp = descriptor_pb2.FileDescriptorProto()
     fdp.name = "alysion.proto"
@@ -331,6 +331,9 @@ def selftest():
         print("tls trust store: FAILED (%s)" % e)
         ok = False
     print("tls trust store: %d certificates" % certs)
+    if certs == 0 and ok:
+        print("tls trust store: FAILED (no CA certificates, so no verified TLS)")
+        ok = False
 
     print("python %s, protobuf %s, openssl %s" % (
         sys.version.split()[0], google.protobuf.__version__, ssl.OPENSSL_VERSION))
@@ -1074,7 +1077,7 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         return True
 
-    def _json_body(self):
+    def _json_body(self, max_bytes=MAX_REQUEST_BYTES):
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype != "application/json":
             raise ValueError("body must be application/json")
@@ -1082,8 +1085,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise ValueError("bad Content-Length") from None
-        if length <= 0 or length > MAX_REQUEST_BYTES:
-            raise ValueError("body must be 1..%d bytes" % MAX_REQUEST_BYTES)
+        if length <= 0 or length > max_bytes:
+            raise ValueError("body must be 1..%d bytes" % max_bytes)
         body = json.loads(self.rfile.read(length).decode("utf8"))
         if not isinstance(body, dict):
             raise ValueError("body must be an object")
@@ -1103,8 +1106,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._guard(post=True):
             return
+        # a 2 MiB schema grows when JSON-escaped, so that route gets a wider envelope
+        limit = MAX_SCHEMA_BYTES * 2 + 4096 if self.path == "/api/schema" else MAX_REQUEST_BYTES
         try:
-            body = self._json_body()
+            body = self._json_body(limit)
         except (ValueError, UnicodeDecodeError) as e:
             return self._deny(400, str(e))
         if self.path == "/api/signin":
@@ -1263,7 +1268,7 @@ class Handler(BaseHTTPRequestHandler):
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             return self._deny(400, "schema text is required")
-        if len(text) > MAX_SCHEMA_BYTES:
+        if len(text.encode("utf8")) > MAX_SCHEMA_BYTES:
             return self._deny(413, "schema is larger than %d bytes" % MAX_SCHEMA_BYTES)
         try:
             proto = Proto(load_types_text(text))

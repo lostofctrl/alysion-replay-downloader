@@ -6,9 +6,9 @@ source.dir = .
 source.include_exts = py,txt,md
 source.exclude_dirs = tests,.git,.github,__pycache__,replays,.venv
 version = 0.1.0
-# protobuf and certifi are both needed at runtime (schema decode, CA bundle), but
-# python-for-android has recipes for neither: they must come from p4a.local_recipes
-# before this build can resolve. See README > Known gaps.
+# protobuf and certifi are needed at runtime (schema decode, CA bundle). p4a installs
+# recipe-less pure-Python requirements with pip, so a missing recipe is not the cause
+# of the current build failure; the captured log decides that. See README > Known gaps.
 requirements = python3,protobuf,certifi
 orientation = portrait
 fullscreen = 0

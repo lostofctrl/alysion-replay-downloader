@@ -40,7 +40,7 @@ self-contained: no Python to install.
 | Windows x64 | `…-windows-x64.zip` | unzip anywhere, run `alysion-replay-downloader.exe` |
 | macOS Apple silicon | `…-macos-arm64.zip` | unzip, right-click the binary → **Open** (it is ad-hoc signed, not notarised) |
 | macOS Intel | `…-macos-x64.zip` | same; if macOS still refuses: `xattr -dr com.apple.quarantine alysion-replay-downloader` |
-| Android | *not published yet* | the APK job is best effort and does not build reliably yet — see **Known gaps** |
+| Android | *not published yet* | built separately by the `android` workflow; see **Known gaps** |
 
 The binaries are unsigned apart from the ad-hoc macOS signature, so Windows SmartScreen may
 ask you to confirm the first launch. Verify any download against the `SHA256SUMS.txt`
@@ -133,12 +133,14 @@ Rules both implementations enforce when reading:
 
 ## Known gaps
 
-* **Android does not build yet.** python-for-android ships recipes for neither `protobuf`
-  nor `certifi`, so `buildozer android debug` fails while resolving requirements. Making it
-  build means writing two local recipes (`p4a.local_recipes`) and iterating against a cold
-  NDK build; the `webview` bootstrap is also the least-maintained part of p4a. The job is
-  `continue-on-error` so it can never block a desktop release, but treat the APK as
-  unbuilt until it is green.
+* **Android does not build yet, and the cause is not yet established.** `buildozer android
+  debug` fails, but GitHub had not published that job's log, so the error text is still
+  unknown. An earlier note here blamed missing python-for-android recipes for `protobuf` and
+  `certifi`; that was wrong — p4a installs recipe-less pure-Python requirements with
+  `pip --only-binary=:all:`, so a missing recipe is not by itself a blocker. The next step is
+  the `android` workflow, which captures the whole Buildozer log, rather than guessing at
+  dependencies. Until an APK installs, opens the page and saves an archive on a device, treat
+  Android as unbuilt.
 * **macOS builds are ad-hoc signed, not notarised.** Gatekeeper still quarantines a
   download; the README table says how to open it. Notarisation needs an Apple Developer
   account and secrets, which is a decision for the repo owner, not a default.

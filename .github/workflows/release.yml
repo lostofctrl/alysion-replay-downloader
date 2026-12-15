@@ -152,6 +152,7 @@ jobs:
             | Windows x64 | `alysion-replay-downloader-windows-x64.zip` |
             | macOS Apple silicon | `alysion-replay-downloader-macos-arm64.zip` |
             | macOS Intel | `alysion-replay-downloader-macos-x64.zip` |
-            | Android (debug, sideload) | `alysion-replay-downloader-android.apk` (when the best-effort job succeeds) |
+            Android is not published here. The `android` workflow builds it separately, and it
+            ships only after an installable APK passes the on-device check.
 
             Verify downloads against `SHA256SUMS.txt`.
