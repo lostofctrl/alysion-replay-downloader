@@ -133,14 +133,17 @@ Rules both implementations enforce when reading:
 
 ## Known gaps
 
-* **Android does not build yet, and the cause is not yet established.** `buildozer android
-  debug` fails, but GitHub had not published that job's log, so the error text is still
-  unknown. An earlier note here blamed missing python-for-android recipes for `protobuf` and
-  `certifi`; that was wrong — p4a installs recipe-less pure-Python requirements with
-  `pip --only-binary=:all:`, so a missing recipe is not by itself a blocker. The next step is
-  the `android` workflow, which captures the whole Buildozer log, rather than guessing at
-  dependencies. Until an APK installs, opens the page and saves an archive on a device, treat
-  Android as unbuilt.
+* **Android does not build yet.** The `android` workflow captures the whole Buildozer log,
+  and each failure has been fixed from that log rather than guessed. Four causes so far, in
+  order: Buildozer asked sdkmanager for `build-tools;38.0.0rc1`, which is not in the SDK
+  repository (CI now pre-installs a released build-tools and restores the legacy
+  `<sdk>/tools/bin/sdkmanager` path); `LT_SYS_SYMBOL_USCORE` was undefined while p4a built
+  libffi (that macro lives in libtool's `ltdl.m4`, which Ubuntu's `libtool` package does not
+  ship — `libltdl-dev` does); on p4a master, `pyjnius` and `android` became recipes that
+  pip-install a prebuilt wheel with `--only-binary=:all: --platform=android_...`, and neither
+  publishes such a wheel, so the toolchain is pinned to p4a `v2024.01.21`; and pyjnius 1.6.1
+  does not compile under Cython 3, so the host uses Cython 0.29. Until an APK installs, opens
+  the page and saves an archive on a real device, treat Android as unbuilt.
 * **macOS builds are ad-hoc signed, not notarised.** Gatekeeper still quarantines a
   download; the README table says how to open it. Notarisation needs an Apple Developer
   account and secrets, which is a decision for the repo owner, not a default.
