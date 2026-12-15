@@ -78,48 +78,6 @@ jobs:
           path: alysion-replay-downloader-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
-  android:
-    # Webview bootstrap is the least-maintained part of python-for-android, and a cold
-    # build downloads the NDK. This job is best effort: it never fails the release.
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential git zip unzip autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
-      - run: python -m pip install --upgrade pip buildozer cython
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.buildozer
-            ~/.gradle
-            ~/.cache/pip
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'requirements.txt') }}
-          restore-keys: buildozer-${{ runner.os }}-
-      - name: build debug apk
-        run: buildozer -v android debug
-      - name: collect
-        run: |
-          mkdir -p out
-          cp bin/*.apk "out/alysion-replay-downloader-android.apk"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android
-          path: out/alysion-replay-downloader-android.apk
-          if-no-files-found: error
-
   release:
     needs: [windows, macos]
     runs-on: ubuntu-latest

@@ -45,6 +45,30 @@ jobs:
             ~/.cache/pip
           key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'requirements.txt') }}
           restore-keys: buildozer-${{ runner.os }}-
+      - name: pre-install a released build-tools
+        shell: bash
+        # p4a's sdkmanager call asks for build-tools;38.0.0rc1 and dies when that package
+        # does not exist. It only installs build-tools when the folder is missing and then
+        # takes the highest installed version, so put a released one there first.
+        run: |
+          set -euo pipefail
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK"
+          SM=""
+          for c in "$SDK/cmdline-tools/latest/bin/sdkmanager" "$SDK"/cmdline-tools/*/bin/sdkmanager "$SDK/tools/bin/sdkmanager"; do
+            if [ -x "$c" ]; then SM="$c"; break; fi
+          done
+          if [ -z "$SM" ]; then
+            curl -fsSLo /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$SDK/cmdline-tools"
+            unzip -q /tmp/clt.zip -d "$SDK/cmdline-tools"
+            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+            SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$SM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+          "$SM" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.1"
+          test -x "$SDK/build-tools/35.0.1/aidl"
+          ls "$SDK/build-tools"
       - name: build (output captured, not swallowed)
         shell: bash
         run: |

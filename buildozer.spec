@@ -16,9 +16,9 @@ android.permissions = INTERNET
 android.api = 35
 android.minapi = 24
 android.ndk_api = 24
-# Buildozer defaulted to build-tools;38.0.0rc1, which sdkmanager cannot find, so no
-# aidl/build-tools were installed and the build died. Pin a released version.
-android.build_tools_version = 35.0.1
+# build-tools is NOT a buildozer key it reads: p4a computes the version from what is already
+# installed and otherwise asks sdkmanager for build-tools;38.0.0rc1, which does not exist.
+# CI pre-installs build-tools 35.0.1 into the SDK dir before building. See android.yml.
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 android.allow_backup = False
