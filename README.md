@@ -52,7 +52,9 @@ a flag.
 
 ## Requirements
 
-* Python 3.9 or newer (only for running from source).
+* Python 3.10 or newer (only for running from source). The code itself needs nothing
+  newer than 3.8; 3.10 is the oldest version the CI matrix can actually install on a
+  current runner image.
 * `protobuf` (`python3 -m pip install -r requirements.txt`).
 * **A `alysion.proto` schema from your own game client.** The schema is derived from the
   game and is deliberately not shipped in this repository. Point `--proto` at your copy or
