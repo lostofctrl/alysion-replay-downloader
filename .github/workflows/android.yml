@@ -65,6 +65,12 @@ jobs:
             mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
             SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
           fi
+          # buildozer/p4a still hardcode <sdk>/tools/bin/sdkmanager, which Google stopped
+          # shipping; point that legacy path at the cmdline-tools we just installed
+          if [ ! -x "$SDK/tools/bin/sdkmanager" ]; then
+            ln -sfn "$SDK/cmdline-tools/latest" "$SDK/tools"
+          fi
+          test -x "$SDK/tools/bin/sdkmanager"
           yes | "$SM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
           "$SM" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.1"
           test -x "$SDK/build-tools/35.0.1/aidl"
