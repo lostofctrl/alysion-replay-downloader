@@ -1,2 +1,2 @@
-protobuf>=4.21
+protobuf>=4.22
 certifi

@@ -13,9 +13,12 @@ requirements = python3,protobuf,certifi
 orientation = portrait
 fullscreen = 0
 android.permissions = INTERNET
-android.api = 33
+android.api = 35
 android.minapi = 24
 android.ndk_api = 24
+# Buildozer defaulted to build-tools;38.0.0rc1, which sdkmanager cannot find, so no
+# aidl/build-tools were installed and the build died. Pin a released version.
+android.build_tools_version = 35.0.1
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 android.allow_backup = False
