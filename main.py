@@ -19,8 +19,10 @@ def main():
     # protobuf is imported, or the import fails at startup.
     os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
     rd.ensure_ca_bundle()
+    # The WebView loads http://localhost:<port>, so this must equal p4a.port in
+    # buildozer.spec. The bootstrap writes no port into the app, so the default is the
+    # single source of truth; --port overrides it when the launcher passes one.
     port = int(os.environ.get("ALYSION_PORT", "8765"))
-    # p4a's webview bootstrap may pass the port it will point the WebView at
     if "--port" in sys.argv:
         try:
             port = int(sys.argv[sys.argv.index("--port") + 1])

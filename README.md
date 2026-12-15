@@ -40,7 +40,7 @@ self-contained: no Python to install.
 | Windows x64 | `…-windows-x64.zip` | unzip anywhere, run `alysion-replay-downloader.exe` |
 | macOS Apple silicon | `…-macos-arm64.zip` | unzip, right-click the binary → **Open** (it is ad-hoc signed, not notarised) |
 | macOS Intel | `…-macos-x64.zip` | same; if macOS still refuses: `xattr -dr com.apple.quarantine alysion-replay-downloader` |
-| Android | *not published yet* | built separately by the `android` workflow; see **Known gaps** |
+| Android | from the `android` workflow's artifacts | debug APK, sideload it; see **Known gaps** for what is and is not verified yet |
 
 The binaries are unsigned apart from the ad-hoc macOS signature, so Windows SmartScreen may
 ask you to confirm the first launch. Verify any download against the `SHA256SUMS.txt`
@@ -133,17 +133,26 @@ Rules both implementations enforce when reading:
 
 ## Known gaps
 
-* **Android does not build yet.** The `android` workflow captures the whole Buildozer log,
-  and each failure has been fixed from that log rather than guessed. Four causes so far, in
-  order: Buildozer asked sdkmanager for `build-tools;38.0.0rc1`, which is not in the SDK
+* **The Android APK builds, but it has not been run on a device.** The `android` workflow
+  produces a debug APK (arm64-v8a + armeabi-v7a) and captures the whole Buildozer log. It is
+  verified to contain a CPython 3.11 interpreter, the webview bootstrap and this tool, and the
+  build log shows certifi's CA store and protobuf in the bundle. What is *not* verified: that it
+  installs, that the page loads on a phone, that the schema file picker works there, and that
+  the archive can be saved from a phone's WebView (Android may need a download handler for
+  that). Treat Android as buildable but untested until someone installs it; the desktop
+  binaries are the supported path. The APK is deliberately not attached to a GitHub Release
+  until it has been run on a device.
+
+  Getting the build to pass took five fixes, each read from the captured log rather than
+  guessed: Buildozer asked sdkmanager for `build-tools;38.0.0rc1`, which is not in the SDK
   repository (CI now pre-installs a released build-tools and restores the legacy
   `<sdk>/tools/bin/sdkmanager` path); `LT_SYS_SYMBOL_USCORE` was undefined while p4a built
   libffi (that macro lives in libtool's `ltdl.m4`, which Ubuntu's `libtool` package does not
   ship — `libltdl-dev` does); on p4a master, `pyjnius` and `android` became recipes that
   pip-install a prebuilt wheel with `--only-binary=:all: --platform=android_...`, and neither
-  publishes such a wheel, so the toolchain is pinned to p4a `v2024.01.21`; and pyjnius 1.6.1
-  does not compile under Cython 3, so the host uses Cython 0.29. Until an APK installs, opens
-  the page and saves an archive on a real device, treat Android as unbuilt.
+  publishes such a wheel, so the toolchain is pinned to p4a `v2024.01.21`; pyjnius 1.6.1 does
+  not compile under Cython 3, so the host uses Cython 0.29; and `minapi` has to equal the NDK
+  API or p4a refuses to package.
 * **macOS builds are ad-hoc signed, not notarised.** Gatekeeper still quarantines a
   download; the README table says how to open it. Notarisation needs an Apple Developer
   account and secrets, which is a decision for the repo owner, not a default.
